@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Messages · Encrypted Messenger{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-top">
+      <div class="brand-inline"><span class="brand-mark small">E</span><span>Encrypted<span class="brand-light"> Messenger</span></span></div>
+      <div class="profile-row">
+        <div class="avatar">{{ request.user.display_name|first|upper }}</div>
+        <div class="profile-meta"><strong>{{ request.user.display_name }}</strong><small>{% if request.user.username %}@{{ request.user.username }}{% else %}Username not set{% endif %} · {{ request.user.phone_number }}</small></div>
+        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="icon-btn" title="Sign out" aria-label="Sign out">↗</button></form>
+      </div>
+    </div>
+    <div class="sidebar-heading"><span>CONTACTS</span><button class="add-contact-trigger" type="button" data-bs-toggle="modal" data-bs-target="#add-contact-modal">+ Add contact</button></div>
+    <div id="contact-list" class="contact-list"><div class="empty-side">Loading contacts…</div></div>
+    <div class="sidebar-bottom">
+      <button class="privacy-settings-trigger" type="button" data-bs-toggle="modal" data-bs-target="#privacy-modal">Settings · Privacy · Blocked users</button>
+      <div class="encryption-status"><span class="lock-dot">●</span> End-to-end encryption enabled</div>
+    </div>
+  </aside>
+  <main class="chat-area">
+    <section id="welcome-panel" class="welcome-panel">
+      <div class="welcome-icon"><span>✳</span></div>
+      <p class="eyebrow">YOUR PRIVATE SPACE</p>
+      <h1>Conversations, kept yours.</h1>
+      <p class="muted">Choose someone from your contacts to start a private conversation. Messages are encrypted in your browser before they leave your device.</p>
+      <div class="welcome-note"><span>⌑</span><div><strong>Only you and your recipient can read messages.</strong><small>The server stores encrypted message data, never plaintext.</small></div></div>
+    </section>
+    <section id="conversation-panel" class="conversation-panel d-none">
+      <header class="chat-header">
+        <div class="avatar" id="chat-avatar">?</div>
+        <div class="chat-person"><strong id="chat-name">Contact</strong><small id="chat-status">End-to-end encrypted</small></div>
+        <div class="header-actions">
+          <button class="btn btn-sm btn-outline-secondary" id="fingerprint-btn">Verify key</button>
+          <button class="btn btn-sm btn-outline-danger" id="block-btn">Block</button>
+        </div>
+      </header>
+      <div id="messages" class="messages">
+        <div class="date-divider">MESSAGES ARE END-TO-END ENCRYPTED</div>
+      </div>
+      <form id="message-form" class="composer">
+        <input id="message-input" type="text" maxlength="4000" autocomplete="off" placeholder="Write an encrypted message…" required>
+        <button type="submit" aria-label="Send message">↑</button>
+      </form>
+      <div class="composer-note"><span>⌑</span> Encrypted on this device before sending</div>
+    </section>
+  </main>
+</div>
+<div class="modal fade" id="add-contact-modal" tabindex="-1">
+ <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+  <div class="modal-body p-4">
+   <div class="d-flex justify-content-between align-items-center mb-2"><h5 class="mb-0">Add a contact</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+   <p class="muted small">Search by the exact phone number or username. Only matching accounts are shown.</p>
+   <form id="contact-search-form" class="contact-search-form">
+    <input id="contact-search-input" class="form-control" type="text" minlength="3" maxlength="40" placeholder="Phone number or @username" autocomplete="off" required>
+    <button class="btn btn-dark" type="submit">Search</button>
+   </form>
+   <div id="contact-search-results" class="contact-search-results"><div class="search-hint">Enter a phone number or username to find someone.</div></div>
+  </div>
+ </div></div>
+</div>
+<div class="modal fade" id="privacy-modal" tabindex="-1">
+ <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+  <div class="modal-body p-4">
+   <div class="d-flex justify-content-between align-items-center mb-2"><h5 class="mb-0">Privacy settings</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+   <p class="muted small">Manage people you have blocked. Unblocking allows you to find and add them as a contact again.</p>
+   <h6 class="blocked-section-title">Blocked users</h6>
+   <div id="blocked-users-list" class="blocked-users-list"><div class="search-hint">Loading blocked users…</div></div>
+  </div>
+ </div></div>
+</div>
+<div class="modal fade" id="vault-modal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false">
+ <div class="modal-dialog modal-dialog-centered"><div class="modal-content vault-modal">
+  <div class="modal-body p-4">
+   <div class="brand-mark mb-3">E</div><p class="eyebrow">LOCAL KEY VAULT</p>
+   <h3 id="vault-title">Unlock your encryption keys</h3>
+   <p class="muted" id="vault-description">Enter your vault passphrase. It is used locally to decrypt your private key and is never sent to the server.</p>
+   <form id="vault-form"><label class="form-label">Vault passphrase</label><input class="form-control" id="vault-password" type="password" minlength="10" required autocomplete="current-password"><div id="vault-error" class="field-error mt-2"></div><button class="btn btn-dark w-100 mt-3" id="vault-submit">Unlock vault</button></form>
+   <p class="tiny-note mt-3">This passphrase is separate from your account password. If you lose it and have no backup, your messages cannot be recovered.</p>
+  </div>
+ </div></div>
+</div>
+<div class="modal fade" id="fingerprint-modal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-body p-4"><h5>Verify contact identity</h5><p class="muted small">Compare this fingerprint with your contact through a separate trusted channel.</p><code id="fingerprint-value" class="fingerprint-value"></code><button class="btn btn-dark w-100 mt-3" data-bs-dismiss="modal">Close</button></div></div></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+  window.APP_CONFIG = {
+    currentUserId: {{ request.user.id }},
+    currentUserName: "{{ request.user.display_name|escapejs }}",
+    csrfToken: "{{ csrf_token }}"
+  };
+</script>
+<script src="{% static 'js/app.js' %}"></script>
+{% endblock %}

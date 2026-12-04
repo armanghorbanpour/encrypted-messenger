@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Encrypted Messenger{% endblock %}
+{% block body %}
+<main class="auth-shell">
+  <section class="auth-card">
+    <div class="brand-mark">E</div>
+    <p class="eyebrow">PRIVATE BY DESIGN</p>
+    <h1>Welcome back</h1>
+    <p class="muted">Sign in to your encrypted workspace.</p>
+    <form method="post">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+      <label class="form-label">Phone number</label>
+      {{ form.username }}
+      <label class="form-label mt-3">Password</label>
+      {{ form.password }}
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="btn btn-dark w-100 mt-4">Sign in</button>
+    </form>
+    <p class="auth-foot">New here? <a href="{% url 'register' %}">Create an account</a></p>
+  </section>
+</main>
+{% endblock %}
