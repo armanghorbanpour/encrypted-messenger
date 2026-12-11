@@ -12,6 +12,8 @@
         <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="icon-btn" title="Sign out" aria-label="Sign out">↗</button></form>
       </div>
     </div>
+    <div class="sidebar-heading"><span>GROUPS</span><button class="add-contact-trigger" type="button" data-bs-toggle="modal" data-bs-target="#create-group-modal">+ Create group</button></div>
+    <div id="group-list" class="group-list"></div>
     <div class="sidebar-heading"><span>CONTACTS</span><button class="add-contact-trigger" type="button" data-bs-toggle="modal" data-bs-target="#add-contact-modal">+ Add contact</button></div>
     <div id="contact-list" class="contact-list"><div class="empty-side">Loading contacts…</div></div>
     <div class="sidebar-bottom">
@@ -32,6 +34,8 @@
         <div class="avatar" id="chat-avatar">?</div>
         <div class="chat-person"><strong id="chat-name">Contact</strong><small id="chat-status">End-to-end encrypted</small></div>
         <div class="header-actions">
+          <button class="btn btn-sm btn-outline-secondary" id="group-settings-btn" hidden>Group settings</button>
+          <button class="btn btn-sm btn-outline-danger" id="leave-group-btn" hidden>Leave group</button>
           <button class="btn btn-sm btn-outline-secondary" id="fingerprint-btn">Verify key</button>
           <button class="btn btn-sm btn-outline-danger" id="block-btn">Block</button>
         </div>
@@ -59,6 +63,21 @@
    <div id="contact-search-results" class="contact-search-results"><div class="search-hint">Enter a phone number or username to find someone.</div></div>
   </div>
  </div></div>
+</div>
+<div class="modal fade" id="create-group-modal" tabindex="-1">
+ <div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-body p-4">
+  <div class="d-flex justify-content-between align-items-center mb-2"><h5 class="mb-0">Create a group</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+  <form id="create-group-form"><label class="form-label" for="group-title-input">Group name</label><input id="group-title-input" class="form-control mb-3" maxlength="80" required placeholder="e.g. Project team"><label class="form-label">Choose members</label><div id="group-create-members" class="group-member-picker"></div><button class="btn btn-dark w-100 mt-3" type="submit">Create encrypted group</button></form>
+ </div></div></div>
+</div>
+<div class="modal fade" id="group-settings-modal" tabindex="-1">
+ <div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-body p-4">
+  <div class="d-flex justify-content-between align-items-center mb-2"><h5 class="mb-0">Group settings</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+  <form id="group-settings-form"><label class="form-label" for="group-settings-title">Group name</label><input id="group-settings-title" class="form-control mb-3" maxlength="80" required><label class="form-label" for="group-slow-mode">Slow Mode</label><select id="group-slow-mode" class="form-select"><option value="0">Off</option><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option></select><button class="btn btn-dark w-100 mt-3" type="submit">Save settings</button></form>
+  <hr><div class="d-flex justify-content-between align-items-center"><h6 class="mb-2">Members</h6><small class="muted">Manager can add/remove</small></div><div id="group-settings-members" class="group-member-picker"></div>
+  <label class="form-label mt-3" for="group-add-member">Add a contact</label><div class="d-flex gap-2"><select id="group-add-member" class="form-select"><option value="">Select contact</option></select><button id="group-add-member-btn" class="btn btn-dark" type="button">Add</button></div>
+  <hr><button id="delete-group-btn" class="btn btn-outline-danger w-100" type="button">Delete group permanently</button>
+ </div></div></div>
 </div>
 <div class="modal fade" id="privacy-modal" tabindex="-1">
  <div class="modal-dialog modal-dialog-centered"><div class="modal-content">

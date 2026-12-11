@@ -2,7 +2,7 @@
 "use strict";
 const cfg = window.APP_CONFIG;
 const $ = (s) => document.querySelector(s);
-const state = { user: null, conversation: null, socket: null, notificationSocket: null, privateKey: null, publicKey: null, sharedKeys: new Map(), vaultModal: null, fingerprintModal: null, addContactModal: null, contacts: [], conversations: [] };
+const state = { user: null, conversation: null, socket: null, notificationSocket: null, privateKey: null, publicKey: null, sharedKeys: new Map(), vaultModal: null, fingerprintModal: null, addContactModal: null, groupSettingsModal: null, slowModeInterval: null, contacts: [], conversations: [] };
 const DB_NAME = "encrypted-messenger-vault";
 const STORE = "keys";
 
@@ -14,7 +14,7 @@ async function api(url, options={}) {
   const headers = {"Content-Type":"application/json", "X-CSRFToken":csrf(), ...(options.headers||{})};
   const response = await fetch(url, {...options, headers, credentials:"same-origin"});
   const data = response.status === 204 ? null : await response.json().catch(()=>({}));
-  if (!response.ok) throw new Error(data.detail || "Request failed.");
+  if (!response.ok) { const error = new Error(data.detail || "Request failed."); error.status=response.status; error.retry_after=data.retry_after||0; error.slow_mode_seconds=data.slow_mode_seconds||0; throw error; }
   return data;
 }
 function openDB() {
@@ -104,6 +104,39 @@ async function decryptMessage(msg) {
   const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(msg.nonce),additionalData:enc.encode(`conversation:${msg.conversation_id}`)},key,unb64(msg.ciphertext));
   return dec.decode(plain);
 }
+async function pairwiseEncryptFor(text, userId) {
+  const remote=await api(`/api/keys/users/${userId}/`);
+  const remoteKey=await crypto.subtle.importKey("spki",unb64(remote.public_key),{name:"ECDH",namedCurve:"P-256"},false,[]);
+  const secret=await crypto.subtle.deriveBits({name:"ECDH",public:remoteKey},state.privateKey,256);
+  const salt=crypto.getRandomValues(new Uint8Array(32));
+  const material=await crypto.subtle.importKey("raw",secret,"HKDF",false,["deriveKey"]);
+  const key=await crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt,info:enc.encode("encrypted-messenger-message-v1")},material,{name:"AES-GCM",length:256},false,["encrypt"]);
+  const nonce=crypto.getRandomValues(new Uint8Array(12));
+  const aad=enc.encode(`conversation:${state.conversation.id}:recipient:${userId}`);
+  const ciphertext=await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce,additionalData:aad},key,enc.encode(text));
+  return {ciphertext:b64(ciphertext),nonce:b64(nonce),salt:b64(salt)};
+}
+async function encryptGroupMessage(text) {
+  // Refresh membership before every send so newly added/removed members receive the right envelope set.
+  state.conversation=await api(`/api/conversations/${state.conversation.id}/group/`);
+  const envelopes={};
+  for(const member of state.conversation.members) envelopes[String(member.id)]=await pairwiseEncryptFor(text,member.id);
+  return {ciphertext:JSON.stringify(envelopes),nonce:"group-envelope",salt:"group-envelope",crypto_version:"GROUP-ECDH-P256/HKDF-SHA256/AES-256-GCM-v1"};
+}
+async function decryptGroupMessage(msg) {
+  const envelopes=JSON.parse(msg.ciphertext);
+  const envelope=envelopes[String(cfg.currentUserId)];
+  if(!envelope) return "[This message was sent before you joined the group]";
+  const sender=await api(`/api/keys/users/${msg.sender_id}/`);
+  const remoteKey=await crypto.subtle.importKey("spki",unb64(sender.public_key),{name:"ECDH",namedCurve:"P-256"},false,[]);
+  const secret=await crypto.subtle.deriveBits({name:"ECDH",public:remoteKey},state.privateKey,256);
+  const material=await crypto.subtle.importKey("raw",secret,"HKDF",false,["deriveKey"]);
+  const key=await crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:unb64(envelope.salt),info:enc.encode("encrypted-messenger-message-v1")},material,{name:"AES-GCM",length:256},false,["decrypt"]);
+  const aad=enc.encode(`conversation:${msg.conversation_id}:recipient:${cfg.currentUserId}`);
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(envelope.nonce),additionalData:aad},key,unb64(envelope.ciphertext));
+  return dec.decode(plain);
+}
+
 function showVault() {
   state.vaultModal=new bootstrap.Modal($("#vault-modal"));
   const hasLocal = dbGet(cfg.currentUserId).then(r=>{
@@ -130,8 +163,23 @@ async function initVault() {
 async function loadContacts() {
   const [contacts,conversations]=await Promise.all([api("/api/contacts/"),api("/api/conversations/")]);
   state.contacts=contacts; state.conversations=conversations;
+  const groupList=$("#group-list"); groupList.innerHTML="";
+  const groups=conversations.filter(c=>c.is_group);
+  if(!groups.length) groupList.innerHTML='<div class="empty-side compact-empty">No groups yet.</div>';
+  groups.forEach(group=>{
+    const button=document.createElement("button");button.type="button";button.className="contact-item group-contact";
+    const avatar=document.createElement("span");avatar.className="avatar";avatar.textContent=(group.title||"G").slice(0,1).toUpperCase();
+    const copy=document.createElement("span");copy.className="contact-copy";
+    const name=document.createElement("strong");name.textContent=group.title;
+    const sub=document.createElement("small");sub.textContent=`${group.members.length} members · ${group.slow_mode_seconds?`Slow Mode ${group.slow_mode_seconds}s`:"Slow Mode off"}`;
+    copy.append(name,sub);button.append(avatar,copy);
+    if(group.unread_count>0){const badge=document.createElement("span");badge.className="unread-badge";badge.textContent=group.unread_count>99?"99+":String(group.unread_count);button.append(badge);}
+    if(state.conversation?.id===group.id)button.classList.add("active");
+    button.addEventListener("click",()=>openGroupConversation(group));groupList.append(button);
+  });
   const list=$("#contact-list"); list.innerHTML="";
-  const byPartner=new Map(conversations.map(c=>[c.partner?.id,c]));
+  const directConversations=conversations.filter(c=>!c.is_group);
+  const byPartner=new Map(directConversations.map(c=>[c.partner?.id,c]));
   if(!contacts.length){list.innerHTML='<div class="empty-side">No contacts yet. Use “Add contact” to find someone by phone number or username.</div>';return;}
   contacts.forEach(user=>{
     const conv=byPartner.get(user.id);
@@ -143,28 +191,16 @@ async function loadContacts() {
     const sub=document.createElement("small");sub.textContent=(user.username?"@"+user.username:"Username not set")+" · "+user.phone_number;
     const key=document.createElement("span");key.className="key-state";key.textContent=user.has_public_key?"● Encryption ready":"○ Encryption not set up";
     copy.append(name,sub,key);button.append(avatar,copy);
-    if(conv?.unread_count>0){
-      const badge=document.createElement("span");badge.className="unread-badge";badge.textContent=conv.unread_count>99?"99+":String(conv.unread_count);badge.setAttribute("aria-label",`${conv.unread_count} unread messages`);button.append(badge);
-    }
+    if(conv?.unread_count>0){const badge=document.createElement("span");badge.className="unread-badge";badge.textContent=conv.unread_count>99?"99+":String(conv.unread_count);button.append(badge);}
     if(state.conversation?.partner?.id===user.id)button.classList.add("active");
     button.addEventListener("click",()=>openConversation(user,conv));
     const remove=document.createElement("button");remove.className="remove-contact";remove.type="button";remove.title="Remove contact";remove.textContent="×";
-    remove.addEventListener("click",async e=>{
-      e.stopPropagation();
-      if(!confirm(`Remove ${user.display_name} from your contacts? Existing messages will remain in the database.`))return;
-      try{
-        await api(`/api/contacts/${user.id}/`,{method:"DELETE"});
-        if(state.conversation?.partner?.id===user.id){
-          if(state.socket)state.socket.close();
-          state.conversation=null;$("#conversation-panel").classList.add("d-none");$("#welcome-panel").classList.remove("d-none");
-          document.querySelector(".app-shell").classList.remove("chat-open");
-        }
-        await loadContacts();
-      }catch(err){alert(err.message);}
-    });
+    remove.addEventListener("click",async e=>{e.stopPropagation();if(!confirm(`Remove ${user.display_name} from your contacts? Existing messages will remain in the database.`))return;try{await api(`/api/contacts/${user.id}/`,{method:"DELETE"});if(state.conversation?.partner?.id===user.id)closeConversation();await loadContacts();}catch(err){alert(err.message);}});
     row.append(button,remove);list.append(row);
   });
 }
+function closeConversation(){if(state.socket)state.socket.close();if(state.slowModeInterval)clearInterval(state.slowModeInterval);state.slowModeInterval=null;$("#message-input").disabled=false;$("#message-form button").disabled=false;state.conversation=null;$("#conversation-panel").classList.add("d-none");$("#welcome-panel").classList.remove("d-none");document.querySelector(".app-shell").classList.remove("chat-open");}
+
 async function loadBlockedUsers() {
   const list=$("#blocked-users-list");
   list.innerHTML='<div class="search-hint">Loading blocked users…</div>';
@@ -203,6 +239,25 @@ function connectNotifications() {
   state.notificationSocket=new WebSocket(`${scheme}://${location.host}/ws/notifications/`);
   state.notificationSocket.onmessage=async event=>{
     const notice=JSON.parse(event.data);
+    if(notice.type === "group_changed"){
+      try{await loadContacts();}catch(e){}
+      if(state.conversation?.is_group && state.conversation.id===notice.conversation_id){
+        if(notice.action === "deleted" ||
+           ((notice.action === "member_removed" || notice.action === "member_left") &&
+            notice.user_id === cfg.currentUserId)){
+          closeConversation();
+          return;
+        }
+        try{
+          const updated=await api(`/api/conversations/${notice.conversation_id}/group/`);
+          state.conversation=updated;
+          $("#chat-name").textContent=updated.title;
+          $("#chat-avatar").textContent=(updated.title||"G").slice(0,1).toUpperCase();
+          $("#chat-status").textContent=`${updated.members.length} members · ${updated.slow_mode_seconds?`Slow Mode: ${updated.slow_mode_seconds}s`:"Slow Mode off"}`;
+        }catch(e){closeConversation();}
+      }
+      return;
+    }
     if(state.conversation && state.conversation.id===notice.conversation_id){
       try{await markConversationRead(state.conversation.id);}catch(e){}
     } else {
@@ -244,6 +299,9 @@ async function openConversation(user,existing) {
   state.conversation={...conv,partner:user};
   $("#welcome-panel").classList.add("d-none");$("#conversation-panel").classList.remove("d-none");
   $("#chat-name").textContent=user.display_name;$("#chat-avatar").textContent=user.display_name.slice(0,1).toUpperCase();
+  $("#group-settings-btn").hidden=true;$("#leave-group-btn").hidden=true;$("#fingerprint-btn").hidden=false;$("#block-btn").hidden=false;
+  $("#chat-status").textContent="End-to-end encrypted";
+  if(state.slowModeInterval)clearInterval(state.slowModeInterval);state.slowModeInterval=null;$("#message-input").disabled=false;$("#message-form button").disabled=false;
   document.querySelector(".app-shell").classList.add("chat-open");
   $("#messages").innerHTML='<div class="date-divider">END-TO-END ENCRYPTED CONVERSATION</div>';
   if(state.socket)state.socket.close();
@@ -253,6 +311,46 @@ async function openConversation(user,existing) {
   connectNotifications();
   $("#message-input").focus();
 }
+async function openGroupConversation(group) {
+  if(state.slowModeInterval)clearInterval(state.slowModeInterval);state.slowModeInterval=null;$("#message-input").disabled=false;$("#message-form button").disabled=false;
+  state.conversation={...group};
+  $("#welcome-panel").classList.add("d-none");$("#conversation-panel").classList.remove("d-none");
+  $("#chat-name").textContent=group.title;$("#chat-avatar").textContent=(group.title||"G").slice(0,1).toUpperCase();
+  $("#group-settings-btn").hidden=!group.is_admin;$("#leave-group-btn").hidden=!!group.is_admin;$("#fingerprint-btn").hidden=true;$("#block-btn").hidden=true;
+  $("#chat-status").textContent=`${group.members.length} members · ${group.slow_mode_seconds?`Slow Mode: ${group.slow_mode_seconds}s`:"Slow Mode off"}`;
+  document.querySelector(".app-shell").classList.add("chat-open");
+  $("#messages").innerHTML='<div class="date-divider">END-TO-END ENCRYPTED GROUP CONVERSATION</div>';
+  if(state.socket)state.socket.close();
+  await loadMessages();await markConversationRead(group.id);connectSocket(group.id);connectNotifications();
+  $("#message-input").focus();
+}
+function applySlowModeCountdown(seconds) {
+  if(state.slowModeInterval)clearInterval(state.slowModeInterval);
+  if(!state.conversation?.is_group || !state.conversation.slow_mode_seconds)return;
+  const input=$("#message-input"),button=$("#message-form button"),status=$("#chat-status");
+  let remaining=Math.max(1,Number(seconds)||state.conversation.slow_mode_seconds);
+  input.disabled=true;button.disabled=true;
+  const tick=()=>{if(remaining<=0){clearInterval(state.slowModeInterval);state.slowModeInterval=null;input.disabled=false;button.disabled=false;status.textContent=`${state.conversation.members.length} members · Slow Mode: ${state.conversation.slow_mode_seconds}s`;return;}status.textContent=`Slow Mode · You can send again in ${remaining}s`;remaining-=1;};
+  tick();state.slowModeInterval=setInterval(tick,1000);
+}
+async function showGroupSettings() {
+  if(!state.conversation?.is_group || !state.conversation.is_admin)return;
+  try {
+    const group=await api(`/api/conversations/${state.conversation.id}/group/`);state.conversation=group;
+    $("#group-settings-title").value=group.title;$("#group-slow-mode").value=String(group.slow_mode_seconds);
+    const members=$("#group-settings-members");members.innerHTML="";
+    group.members.forEach(member=>{const row=document.createElement("div");row.className="group-member-row";const name=document.createElement("span");name.textContent=member.display_name+(member.id===group.created_by_id?" · Manager":"");row.append(name);if(group.is_admin&&member.id!==cfg.currentUserId){const remove=document.createElement("button");remove.type="button";remove.className="btn btn-sm btn-outline-danger";remove.textContent="Remove";remove.addEventListener("click",async()=>{if(!confirm(`Remove ${member.display_name} from this group?`))return;try{await api(`/api/conversations/${group.id}/members/`,{method:"DELETE",body:JSON.stringify({user_id:member.id})});await showGroupSettings();await loadContacts();}catch(err){alert(err.message);}});row.append(remove);}members.append(row);});
+    const select=$("#group-add-member");select.innerHTML='<option value="">Select contact</option>';
+    const existing=new Set(group.members.map(m=>m.id));state.contacts.filter(c=>!existing.has(c.id)&&c.has_public_key).forEach(c=>{const option=document.createElement("option");option.value=c.id;option.textContent=c.display_name;select.append(option);});
+    state.groupSettingsModal ||= new bootstrap.Modal($("#group-settings-modal"));state.groupSettingsModal.show();
+  } catch(err){alert(err.message);}
+}
+function renderGroupCreateMembers() {
+  const container=$("#group-create-members");container.innerHTML="";
+  const available=state.contacts.filter(c=>c.has_public_key);
+  if(!available.length){container.innerHTML='<div class="search-hint">Add contacts and ask them to set up their encryption vault first.</div>';return;}
+  available.forEach(user=>{const label=document.createElement("label");label.className="group-picker-row";const checkbox=document.createElement("input");checkbox.type="checkbox";checkbox.value=user.id;const text=document.createElement("span");text.textContent=user.display_name;label.append(checkbox,text);container.append(label);});
+}
 function renderMessage(msg,text) {
   const row=document.createElement("div");row.className="message-row"+(msg.sender_id===cfg.currentUserId?" mine":"");
   const bubble=document.createElement("div");bubble.className="bubble";bubble.textContent=text;
@@ -261,7 +359,7 @@ function renderMessage(msg,text) {
 }
 async function loadMessages() {
   const messages=await api(`/api/conversations/${state.conversation.id}/messages/`);
-  for(const msg of messages){try{renderMessage(msg,await decryptMessage(msg));}catch(e){renderMessage(msg,"[Unable to decrypt this message]");}}
+  for(const msg of messages){try{const plain=msg.crypto_version.startsWith("GROUP-")?await decryptGroupMessage(msg):await decryptMessage(msg);renderMessage(msg,plain);}catch(e){renderMessage(msg,"[Unable to decrypt this message]");}}
 }
 function connectSocket(id) {
   const scheme=location.protocol==="https:"?"wss":"ws";
@@ -269,7 +367,7 @@ function connectSocket(id) {
   state.socket.onmessage=async event=>{
     const msg=JSON.parse(event.data);
     if(msg.sender_id===cfg.currentUserId)return;
-    try{renderMessage(msg,await decryptMessage(msg));}catch(e){renderMessage(msg,"[Unable to decrypt this message]");}
+    try{const plain=msg.crypto_version.startsWith("GROUP-")?await decryptGroupMessage(msg):await decryptMessage(msg);renderMessage(msg,plain);}catch(e){renderMessage(msg,"[Unable to decrypt this message]");}
     if(state.conversation && state.conversation.id===id){markConversationRead(id).catch(()=>{});}
   };
   state.socket.onclose=()=>{};
@@ -277,14 +375,16 @@ function connectSocket(id) {
 $("#message-form").addEventListener("submit",async e=>{
   e.preventDefault();const input=$("#message-input"),text=input.value.trim();
   if(!text||!state.conversation)return;
-  input.disabled=true;
+  input.disabled=true;$("#message-form button").disabled=true;
   try {
-    const encrypted=await encryptMessage(text,state.conversation.partner.id);
+    const encrypted=state.conversation.is_group?await encryptGroupMessage(text):await encryptMessage(text,state.conversation.partner.id);
     const msg=await api(`/api/conversations/${state.conversation.id}/messages/`,{method:"POST",body:JSON.stringify(encrypted)});
     renderMessage(msg,text);input.value="";
-  } catch(err){alert(err.message);}
-  finally{input.disabled=false;input.focus();}
+    if(state.conversation.is_group&&state.conversation.slow_mode_seconds)applySlowModeCountdown(state.conversation.slow_mode_seconds);
+  } catch(err){alert(err.message);if(err.status===429&&err.retry_after){state.conversation.slow_mode_seconds=err.slow_mode_seconds||state.conversation.slow_mode_seconds;applySlowModeCountdown(err.retry_after);}}
+  finally{if(!state.slowModeInterval){input.disabled=false;$("#message-form button").disabled=false;}input.focus();}
 });
+
 $("#fingerprint-btn").addEventListener("click",async()=>{
   if(!state.conversation)return;
   const remote=await api(`/api/keys/users/${state.conversation.partner.id}/`);
@@ -301,6 +401,33 @@ $("#block-btn").addEventListener("click",async()=>{
   document.querySelector(".app-shell").classList.remove("chat-open");
   await loadContacts();
 });
+$("#create-group-modal").addEventListener("show.bs.modal",renderGroupCreateMembers);
+$("#create-group-form").addEventListener("submit",async e=>{
+  e.preventDefault();const form=e.currentTarget;const title=$("#group-title-input").value.trim();const memberIds=[...$("#group-create-members").querySelectorAll("input:checked")].map(x=>Number(x.value));
+  if(!memberIds.length){alert("Select at least one member.");return;}
+  const button=e.currentTarget.querySelector("button[type=submit]");button.disabled=true;
+  try{const group=await api("/api/groups/",{method:"POST",body:JSON.stringify({title,member_ids:memberIds})});(bootstrap.Modal.getInstance($("#create-group-modal"))||bootstrap.Modal.getOrCreateInstance($("#create-group-modal"))).hide();form.reset();await loadContacts();await openGroupConversation(group);}
+  catch(err){alert(err.message);}finally{button.disabled=false;}
+});
+$("#group-settings-btn").addEventListener("click",showGroupSettings);
+$("#delete-group-btn").addEventListener("click",async()=>{
+  if(!state.conversation?.is_group || !state.conversation.is_admin)return;
+  const group=state.conversation;
+  if(!confirm(`Permanently delete "${group.title}" for all members? All messages in this group will also be deleted. This cannot be undone.`))return;
+  try{
+    await api(`/api/conversations/${group.id}/group/`,{method:"DELETE"});
+    if(state.groupSettingsModal)state.groupSettingsModal.hide();
+    closeConversation();
+    await loadContacts();
+  }catch(err){alert(err.message);}
+});
+$("#leave-group-btn").addEventListener("click",async()=>{if(!state.conversation?.is_group||!confirm(`Leave ${state.conversation.title}?`))return;try{await api(`/api/conversations/${state.conversation.id}/leave/`,{method:"POST",body:"{}"});closeConversation();await loadContacts();}catch(err){alert(err.message);}});
+$("#group-settings-form").addEventListener("submit",async e=>{
+  e.preventDefault();if(!state.conversation?.is_group)return;
+  try{const updated=await api(`/api/conversations/${state.conversation.id}/group/`,{method:"PATCH",body:JSON.stringify({title:$("#group-settings-title").value.trim(),slow_mode_seconds:Number($("#group-slow-mode").value)})});state.conversation=updated;$("#chat-name").textContent=updated.title;$("#chat-status").textContent=`${updated.members.length} members · ${updated.slow_mode_seconds?`Slow Mode: ${updated.slow_mode_seconds}s`:"Slow Mode off"}`;await loadContacts();alert("Group settings saved.");}
+  catch(err){alert(err.message);}
+});
+$("#group-add-member-btn").addEventListener("click",async()=>{const userId=Number($("#group-add-member").value);if(!userId||!state.conversation?.is_group)return;try{const updated=await api(`/api/conversations/${state.conversation.id}/members/`,{method:"POST",body:JSON.stringify({user_id:userId})});state.conversation=updated;await showGroupSettings();await loadContacts();}catch(err){alert(err.message);}});
 $("#contact-search-form").addEventListener("submit",e=>{
   e.preventDefault();
   const query=$("#contact-search-input").value.trim();

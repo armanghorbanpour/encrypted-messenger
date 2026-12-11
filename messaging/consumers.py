@@ -18,6 +18,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         conv = Conversation.objects.filter(pk=self.conversation_id, participants=self.user).first()
         if not conv:
             return False
+        if conv.is_group:
+            return True
         partner = conv.participants.exclude(pk=self.user.pk).first()
         if not partner:
             return False
@@ -29,7 +31,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
     async def chat_message(self, event):
-        await self.send_json(event["message"])
+        if await self.can_access():
+            await self.send_json(event["message"])
 
 class NotificationConsumer(AsyncJsonWebsocketConsumer):
     async def connect(self):
