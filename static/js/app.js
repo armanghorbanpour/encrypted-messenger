@@ -2,7 +2,7 @@
 "use strict";
 const cfg = window.APP_CONFIG;
 const $ = (s) => document.querySelector(s);
-const state = { user: null, conversation: null, socket: null, notificationSocket: null, privateKey: null, publicKey: null, sharedKeys: new Map(), vaultModal: null, fingerprintModal: null, addContactModal: null, groupSettingsModal: null, slowModeInterval: null, contacts: [], conversations: [] };
+const state = { user: null, conversation: null, socket: null, notificationSocket: null, privateKey: null, publicKey: null, sharedKeys: new Map(), vaultModal: null, fingerprintModal: null, addContactModal: null, groupSettingsModal: null, settingsModal: null, slowModeInterval: null, contacts: [], conversations: [] };
 const DB_NAME = "encrypted-messenger-vault";
 const STORE = "keys";
 
@@ -14,7 +14,7 @@ async function api(url, options={}) {
   const headers = {"Content-Type":"application/json", "X-CSRFToken":csrf(), ...(options.headers||{})};
   const response = await fetch(url, {...options, headers, credentials:"same-origin"});
   const data = response.status === 204 ? null : await response.json().catch(()=>({}));
-  if (!response.ok) { const error = new Error(data.detail || "Request failed."); error.status=response.status; error.retry_after=data.retry_after||0; error.slow_mode_seconds=data.slow_mode_seconds||0; throw error; }
+  if (!response.ok) { const error = new Error(data.detail || data.username || data.display_name || "Request failed."); error.data=data; error.status=response.status; error.retry_after=data.retry_after||0; error.slow_mode_seconds=data.slow_mode_seconds||0; throw error; }
   return data;
 }
 function openDB() {
@@ -239,6 +239,17 @@ function connectNotifications() {
   state.notificationSocket=new WebSocket(`${scheme}://${location.host}/ws/notifications/`);
   state.notificationSocket.onmessage=async event=>{
     const notice=JSON.parse(event.data);
+    if(notice.type === "profile_changed"){
+      try{await loadContacts();}catch(e){}
+      if(state.conversation?.partner?.id===notice.user_id){
+        try{
+          const updated=await api("/api/contacts/");
+          const partner=updated.find(user=>user.id===notice.user_id);
+          if(partner){state.conversation.partner=partner;$("#chat-name").textContent=partner.display_name;$("#chat-avatar").textContent=(partner.display_name||"?").slice(0,1).toUpperCase();}
+        }catch(e){}
+      }
+      return;
+    }
     if(notice.type === "group_changed"){
       try{await loadContacts();}catch(e){}
       if(state.conversation?.is_group && state.conversation.id===notice.conversation_id){
@@ -434,7 +445,41 @@ $("#contact-search-form").addEventListener("submit",e=>{
   if(query.length<3){$("#contact-search-results").innerHTML='<div class="search-hint">Enter at least 3 characters.</div>';return;}
   searchContacts(query);
 });
-$("#privacy-modal").addEventListener("shown.bs.modal",loadBlockedUsers);
+
+function showSettingsPage(page){
+  const pages=["home","profile","privacy","security","notifications","appearance"];
+  if(!pages.includes(page))page="home";
+  pages.forEach(name=>{const panel=$("#settings-"+name);if(panel)panel.hidden=name!==page;});
+  const titles={home:"Settings",profile:"Profile",privacy:"Privacy",security:"Security",notifications:"Notifications",appearance:"Appearance"};
+  $("#settings-title").textContent=titles[page];
+  $("#settings-back-btn").hidden=page==="home";
+  if(page==="profile")loadProfile();
+  if(page==="privacy")loadBlockedUsers();
+}
+async function loadProfile(){
+  try{const profile=await api("/accounts/profile/");$("#profile-username").value=profile.username||"";$("#profile-display-name").value=profile.display_name||"";$("#profile-phone").value=profile.phone_number||"";$("#profile-message").textContent="";$("#profile-username-error").textContent="";$("#profile-display-name-error").textContent="";}
+  catch(err){$("#profile-message").textContent=err.message;}
+}
+$("#settings-modal").addEventListener("show.bs.modal",()=>showSettingsPage("home"));
+$("#settings-modal").addEventListener("hidden.bs.modal",()=>showSettingsPage("home"));
+document.querySelectorAll("[data-settings-page]").forEach(button=>button.addEventListener("click",()=>showSettingsPage(button.dataset.settingsPage)));
+$("#settings-back-btn").addEventListener("click",()=>showSettingsPage("home"));
+$("#profile-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const button=$("#profile-save-btn");button.disabled=true;button.textContent="Saving…";
+  $("#profile-username-error").textContent="";$("#profile-display-name-error").textContent="";$("#profile-message").textContent="";
+  try{
+    const profile=await api("/accounts/profile/",{method:"PATCH",body:JSON.stringify({username:$("#profile-username").value.trim(),display_name:$("#profile-display-name").value.trim()})});
+    const meta=document.querySelector(".profile-meta");meta.querySelector("strong").textContent=profile.display_name;meta.querySelector("small").textContent=`@${profile.username} · ${profile.phone_number}`;
+    document.querySelector(".profile-row .avatar").textContent=(profile.display_name||"?").slice(0,1).toUpperCase();cfg.currentUserName=profile.display_name;
+    $("#profile-message").textContent="Profile updated successfully.";$("#profile-message").className="small mt-2 text-success";
+    await loadContacts();
+  }catch(err){
+    if(err.data?.username)$("#profile-username-error").textContent=err.data.username;
+    if(err.data?.display_name)$("#profile-display-name-error").textContent=err.data.display_name;
+    $("#profile-message").textContent=err.data?.username||err.data?.display_name?"Please correct the highlighted fields.":err.message;
+  }finally{button.disabled=false;button.textContent="Save profile";}
+});
 $("#add-contact-modal").addEventListener("shown.bs.modal",()=>$("#contact-search-input").focus());
 $("#add-contact-modal").addEventListener("hidden.bs.modal",()=>{
   $("#contact-search-input").value="";$("#contact-search-results").innerHTML="";

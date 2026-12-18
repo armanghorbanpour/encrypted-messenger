@@ -34,10 +34,17 @@ The application uses **ECDH key agreement**, **HKDF key derivation**, and **AES-
 - **End-to-end encrypted messaging** — messages are encrypted in the browser before being submitted to the server and decrypted by the recipient's browser.
 - **Real-time conversations** — live message delivery using Django Channels and WebSockets.
 - **Account authentication** — sign-in using a phone number and account password.
+- **Editable profile** — users can change their unique public username and display name; the internal numeric user ID remains stable, so existing contacts, groups, and conversations are preserved.
+- **Settings navigation** — a central Settings page separates Profile, Privacy, Security, Notifications, and Appearance sections, with blocked-user management under Privacy.
 - **Contact discovery** — find users by username or phone number.
 - **Contact management** — add users directly to your contacts and manage your contact list.
 - **Unread message indicators** — unread counts are displayed to help identify conversations with new messages.
 - **Block and unblock users** — manage blocked users through the privacy settings.
+- **Group conversations** — create encrypted groups, invite contacts, and manage group membership.
+- **Group administration** — group creators can rename groups, add or remove members, configure Slow Mode, and permanently delete their groups.
+- **Leave groups** — members can leave a group at any time; group creators can delete the group instead.
+- **Per-member Slow Mode** — choose Off, 5, 10, or 30 seconds between messages. Each member has an independent cooldown in each group.
+- **Live group updates** — group invitations and membership changes are reflected for connected users without requiring a page refresh.
 - **Browser-based key storage** — the private key is stored in IndexedDB in encrypted form and protected by a separate vault passphrase.
 - **Public-key management** — public keys and key fingerprints are registered with the application.
 - **Responsive interface** — a Bootstrap-based interface for everyday desktop and mobile-sized screens.
@@ -54,9 +61,25 @@ The cryptographic workflow is performed on the client side using the browser's W
 6. The message is encrypted with **AES-256-GCM**. The encrypted payload, nonce, salt, and cryptographic version metadata are sent to the server.
 7. The recipient's browser derives the corresponding key and decrypts the message locally.
 
+For group conversations, the sender's browser encrypts the message separately for each current group member using that member's public key. The server distributes and stores the encrypted recipient payloads; it does not receive the group's plaintext message. Members added later can decrypt messages sent after they joined, while removed members are excluded from subsequent message deliveries.
+
 The server handles authentication, conversation membership, public-key exchange, message delivery, and storage of encrypted message data.
 
 > **Important security note:** This is an educational project and should not be considered a security-audited messenger or a replacement for established secure communication tools. Its current key-management design does not implement a Signal-style Double Ratchet or forward secrecy. Protect your vault passphrase and use HTTPS when deploying the application.
+
+## Group conversations
+
+Encrypted Messenger supports real-time group conversations alongside individual chats.
+
+- **Create a group** — create a group and invite users from your contacts who have registered a public encryption key.
+- **Manage members** — the group creator acts as the group manager and can add or remove members.
+- **Group details** — the manager can rename the group and configure its messaging settings.
+- **Slow Mode** — the manager can select **Off**, **5 seconds**, **10 seconds**, or **30 seconds**. When enabled, each member can send one message per configured interval.
+- **Independent cooldowns** — Slow Mode is enforced by the server for each `(group, user)` pair. One member's activity does not affect another member's ability to send a message, and cooldowns in different groups are independent.
+- **Live updates** — connected members receive group and membership updates without having to refresh the page.
+- **Leave or delete** — members can leave a group. Only the group creator can permanently delete it.
+
+Group messages use the same client-side ECDH P-256, HKDF-SHA-256, and AES-256-GCM cryptographic workflow. Each message is encrypted separately for the current members' public keys before it is sent to the server. A newly added member can decrypt messages sent after joining, but not earlier messages. Members removed from a group are not included in subsequent message encryption and delivery.
 
 ## Technology stack
 
@@ -187,11 +210,13 @@ Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) in your browser.
 1. Register or sign in with your account.
 2. Set up your encryption vault and create your local key pair.
 3. Find another user by their username or phone number and add them to your contacts.
-4. Open a conversation and start exchanging encrypted messages.
-5. Use privacy settings to review or unblock users you have blocked.
+4. Open an individual conversation and start exchanging encrypted messages, or create a group from your contacts.
+5. In a group, use the group settings to manage members and configure Slow Mode. Members can leave the group, while its creator can permanently delete it.
+6. Open Settings to edit your username or display name, or go to Privacy to review and unblock users you have blocked.
 
 For end-to-end encryption to work, both participants need to complete their encryption setup and have a registered public key.
 
 ## License
 
 No license file is currently included in this repository. Unless a license is added, the project is provided without an explicit open-source license.
+

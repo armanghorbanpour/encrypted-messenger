@@ -40,3 +40,18 @@
 
 /* Group conversations and member-independent Slow Mode */
 .group-list{padding:0 10px;max-height:190px;overflow:auto}.group-contact{width:100%;text-align:left}.compact-empty{padding:8px 12px 12px;font-size:11px}.group-member-picker{max-height:210px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px 10px}.group-picker-row,.group-member-row{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid #f0f3f1;font-size:12px}.group-picker-row:last-child,.group-member-row:last-child{border-bottom:0}.group-picker-row input{accent-color:var(--green)}.group-member-row{justify-content:space-between}.group-member-row button{font-size:10px;padding:5px 9px}.group-contact .contact-copy small{color:#718078}
+
+/* Settings hub with simple in-modal navigation */
+.settings-header{display:flex;align-items:center;gap:12px;min-height:32px}
+.settings-header h5{flex:1;font:700 18px Manrope,sans-serif}
+.settings-back-btn{border:0;background:#eef3ef;color:#285342;width:30px;height:30px;border-radius:9px;font-size:19px;line-height:1}
+.settings-nav-item{width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left;padding:14px 4px;border:0;border-top:1px solid var(--line);background:#fff;color:var(--ink)}
+.settings-nav-item span{display:flex;flex-direction:column;gap:4px}
+.settings-nav-item strong{font-size:13px}
+.settings-nav-item small{font-size:11px;color:var(--muted)}
+.settings-nav-item b{font-size:22px;font-weight:400;color:#87938c}
+.settings-nav-item:hover{background:#f8faf8}
+.settings-info-card{display:flex;flex-direction:column;gap:6px;padding:14px;border:1px solid var(--line);border-radius:12px;background:#f8faf8}
+.settings-info-card strong{font-size:13px}.settings-info-card span{font-size:11px;color:var(--muted);line-height:1.6}
+.input-group-text{border-color:#dfe7e2;background:#f5f8f6;color:#6b7b72;border-radius:10px 0 0 10px}
+#profile-username{border-radius:0 10px 10px 0}

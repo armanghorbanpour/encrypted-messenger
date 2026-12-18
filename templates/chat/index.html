@@ -17,7 +17,7 @@
     <div class="sidebar-heading"><span>CONTACTS</span><button class="add-contact-trigger" type="button" data-bs-toggle="modal" data-bs-target="#add-contact-modal">+ Add contact</button></div>
     <div id="contact-list" class="contact-list"><div class="empty-side">Loading contacts…</div></div>
     <div class="sidebar-bottom">
-      <button class="privacy-settings-trigger" type="button" data-bs-toggle="modal" data-bs-target="#privacy-modal">Settings · Privacy · Blocked users</button>
+      <button class="privacy-settings-trigger" id="settings-open-btn" type="button" data-bs-toggle="modal" data-bs-target="#settings-modal">⚙ Settings</button>
       <div class="encryption-status"><span class="lock-dot">●</span> End-to-end encryption enabled</div>
     </div>
   </aside>
@@ -79,13 +79,34 @@
   <hr><button id="delete-group-btn" class="btn btn-outline-danger w-100" type="button">Delete group permanently</button>
  </div></div></div>
 </div>
-<div class="modal fade" id="privacy-modal" tabindex="-1">
+<div class="modal fade" id="settings-modal" tabindex="-1">
  <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
   <div class="modal-body p-4">
-   <div class="d-flex justify-content-between align-items-center mb-2"><h5 class="mb-0">Privacy settings</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
-   <p class="muted small">Manage people you have blocked. Unblocking allows you to find and add them as a contact again.</p>
-   <h6 class="blocked-section-title">Blocked users</h6>
-   <div id="blocked-users-list" class="blocked-users-list"><div class="search-hint">Loading blocked users…</div></div>
+   <div class="settings-header mb-3"><button type="button" class="settings-back-btn" id="settings-back-btn" hidden aria-label="Back">←</button><h5 class="mb-0" id="settings-title">Settings</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+   <section id="settings-home" class="settings-panel">
+    <p class="muted small">Manage your account and preferences.</p>
+    <button class="settings-nav-item" type="button" data-settings-page="profile"><span><strong>Profile</strong><small>Username and display name</small></span><b>›</b></button>
+    <button class="settings-nav-item" type="button" data-settings-page="privacy"><span><strong>Privacy</strong><small>Blocked users and contact privacy</small></span><b>›</b></button>
+    <button class="settings-nav-item" type="button" data-settings-page="security"><span><strong>Security</strong><small>Encryption key vault</small></span><b>›</b></button>
+    <button class="settings-nav-item" type="button" data-settings-page="notifications"><span><strong>Notifications</strong><small>Message notifications</small></span><b>›</b></button>
+    <button class="settings-nav-item" type="button" data-settings-page="appearance"><span><strong>Appearance</strong><small>Display preferences</small></span><b>›</b></button>
+   </section>
+   <section id="settings-profile" class="settings-panel" hidden>
+    <p class="muted small">Your numeric account ID stays the same. Other users will see your updated username and display name.</p>
+    <form id="profile-form">
+     <label class="form-label" for="profile-username">Username</label><div class="input-group mb-1"><span class="input-group-text">@</span><input id="profile-username" class="form-control" minlength="3" maxlength="30" pattern="[a-zA-Z0-9_]{3,30}" required></div><div class="form-text mb-3">3–30 letters, numbers, or underscores. Username is public and can be changed.</div><div id="profile-username-error" class="field-error mb-2"></div>
+     <label class="form-label" for="profile-display-name">Display name</label><input id="profile-display-name" class="form-control mb-3" maxlength="80" required><div id="profile-display-name-error" class="field-error mb-2"></div>
+     <label class="form-label" for="profile-phone">Phone number</label><input id="profile-phone" class="form-control mb-3" readonly disabled>
+     <button class="btn btn-dark w-100" id="profile-save-btn" type="submit">Save profile</button><div id="profile-message" class="small mt-2" role="status"></div>
+    </form>
+   </section>
+   <section id="settings-privacy" class="settings-panel" hidden>
+    <p class="muted small">Manage people you have blocked. Unblocking allows you to find and add them as a contact again.</p>
+    <h6 class="blocked-section-title">Blocked users</h6><div id="blocked-users-list" class="blocked-users-list"><div class="search-hint">Open Privacy to load blocked users.</div></div>
+   </section>
+   <section id="settings-security" class="settings-panel" hidden><p class="muted small">Your encryption keys are protected by the local Vault on this browser.</p><div class="settings-info-card"><strong>Local Key Vault</strong><span>Vault behavior is unchanged. Unlocking and key storage continue to work as before.</span></div></section>
+   <section id="settings-notifications" class="settings-panel" hidden><p class="muted small">Real-time message and group updates are enabled while this page is open.</p></section>
+   <section id="settings-appearance" class="settings-panel" hidden><p class="muted small">Appearance options are not available yet.</p></section>
   </div>
  </div></div>
 </div>
